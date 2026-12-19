@@ -648,11 +648,18 @@ function mergeCfg(rc){
 var PRESET_CATS=['produktif','wajib','ibadah','olahraga','istirahat','santai','hiburan','sosial','distraksi'];
 var CAT_NONE='tanpa kategori';
 function normCat(c){return String(c||'').trim().toLowerCase().replace(/\s+/g,' ')}
+function isCatTag(txt){
+  var c=normCat(txt);
+  if(!c||c.length>24)return false;
+  if(/:\/\/|www\.|[\/?=]/.test(c))return false;
+  if(c.split(' ').length>3)return false;
+  return /^[a-z0-9][a-z0-9\s\-_&]*$/i.test(c);
+}
 function parseAct(rawName){
   var raw=String(rawName||'').trim();
   if(!raw)return{raw:'',label:'(tanpa nama)',cat:CAT_NONE,key:'(tanpa nama)',explicit:false};
   var m=raw.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
-  if(m&&m[1].trim()&&m[2].trim()){
+  if(m&&m[1].trim()&&isCatTag(m[2])){
     var label=m[1].trim(),cat=normCat(m[2]);
     return{raw:raw,label:label,cat:cat||CAT_NONE,key:label.toLowerCase(),explicit:!!cat};
   }
