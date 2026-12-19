@@ -352,8 +352,125 @@ async function handleAction(action, cfg, now) {
   return `${action.emoji} ${task.name} dimulai (${hmInTz(now)})${prevMsg}`;
 }
 
+const LAST_PING_KEY = 'kendali:tg_last';
+const DUE_FOR_KEY = 'kendali:tg_due_for';
+
+function isWithinHours(hour, start, end) {
+  if (start === end) return true;
+  if (start < end) return hour >= start && hour < end;
+  return hour >= start || hour < end;
+}
+
+function getPingSecret(req) {
+  const hdr = String(req.headers['x-telegram-bot-api-secret-token'] || '').trim();
+  if (hdr) return hdr;
+  const auth = String(req.headers.authorization || '').trim();
+  if (auth.toLowerCase().startsWith('bearer ')) return auth.slice(7).trim();
+  return String((req.query && req.query.secret) || '').trim();
+}
+
+function parseIntParam(val, def, min, max) {
+  const n = parseInt(String(val == null ? '' : val), 10);
+  if (!Number.isFinite(n)) return def;
+  return Math.min(max, Math.max(min, n));
+}
+
+async function handlePing(req, res) {
+  if (!WEBHOOK_SECRET) {
+    return res.status(403).json({ error: 'TELEGRAM_WEBHOOK_SECRET belum diatur di Vercel' });
+  }
+  if (getPingSecret(req) !== WEBHOOK_SECRET) {
+    return res.status(401).json({ error: 'secret tidak valid' });
+  }
+  if (!DB_URL || !DB_TOKEN || !BOT_TOKEN || !ALLOWED_CHAT_ID) {
+    return res.status(500).json({ error: 'environment belum lengkap (redis/botToken/chatId)' });
+  }
+
+  const q = req.query || {};
+  const force = String(q.force || '') === '1' || String(q.force || '').toLowerCase() === 'true';
+  const startHour = parseIntParam(q.start, 6, 0, 23);
+  const endHour = parseIntParam(q.end, 23, 0, 24);
+  const gapMin = parseIntParam(q.gap, 55, 1, 720);
+
+  const now = Date.now();
+  const tzParts = getTzParts(now);
+  const todayKey = dateKeyInTz(now);
+  const cfg = ensureCfg(await getHashJson('cfg'), todayKey);
+  const ac = cfg.ac;
+  const hasRunning = !!(ac && ac.id && ac.st > 0);
+  const runningMs = hasRunning ? Math.max(0, now - ac.st) : 0;
+  const runningName = hasRunning ? ac.n || taskNameById(cfg, ac.id) : '';
+  const runningText = hasRunning ? `${runningName} (${durText(runningMs)})` : 'senggang';
+
+  // Cek apakah target waktu kegiatan yang berjalan sudah habis
+  const isDue = !!(hasRunning && ac.tg && ac.tg > 0 && runningMs >= ac.tg * 60000);
+  let shouldAlertDue = false;
+  if (isDue) {
+    const dueFor = await redis(['GET', DUE_FOR_KEY]);
+    shouldAlertDue = String(dueFor || '') !== String(ac.st);
+  }
+
+  if (!force && !shouldAlertDue) {
+    if (!isWithinHours(tzParts.hour, startHour, endHour)) {
+      return res.status(200).json({
+        ok: true,
+        sent: false,
+        skipped: 'quiet_hours',
+        hour: tzParts.hour,
+        activeWindow: `${pad(startHour)}:00-${pad(endHour)}:00`,
+      });
+    }
+    const lastTs = Number((await redis(['GET', LAST_PING_KEY])) || 0);
+    const elapsedMin = lastTs > 0 ? (now - lastTs) / 60000 : Infinity;
+    if (elapsedMin < gapMin) {
+      return res.status(200).json({
+        ok: true,
+        sent: false,
+        skipped: 'recent_activity',
+        elapsedMin: Math.floor(elapsedMin),
+        nextInMin: Math.ceil(gapMin - elapsedMin),
+      });
+    }
+  }
+
+  let text;
+  let reason;
+  if (shouldAlertDue) {
+    reason = 'due';
+    text = `⏰ Waktu ${runningName} habis (${durText(runningMs)}, target ${ac.tg}m).\nLanjut apa? Balas emoji dari Huawei Band atau ⏹️ untuk stop.`;
+  } else {
+    reason = force ? 'force' : 'checkin';
+    text = `⏰ Lagi ngapain sekarang? (${hmInTz(now)})\nSaat ini: ${runningText}\nBalas dengan emoji Quick Reply dari Huawei Band.`;
+  }
+
+  await tgCall('sendMessage', {
+    chat_id: ALLOWED_CHAT_ID,
+    text,
+    reply_markup: buildKeyboard(cfg),
+  });
+  await redis(['SET', LAST_PING_KEY, String(now)]);
+  if (shouldAlertDue) {
+    await redis(['SET', DUE_FOR_KEY, String(ac.st)]);
+  }
+
+  return res.status(200).json({ ok: true, sent: true, reason, running: runningText });
+}
+
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+
+  // Auto check-in / tombol panggil ulang notifikasi (GET atau POST ?action=ping)
+  if (req.query && String(req.query.action || '').toLowerCase() === 'ping') {
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      return res.status(405).json({ error: 'metode tidak didukung' });
+    }
+    try {
+      return await handlePing(req, res);
+    } catch (e) {
+      console.error('telegram ping error:', e);
+      return res.status(500).json({ error: String(e.message || e) });
+    }
+  }
 
   // Health check / status endpoint (tanpa membocorkan secret apa pun)
   if (req.method === 'GET') {
@@ -361,6 +478,7 @@ module.exports = async (req, res) => {
       ok: true,
       service: 'kendali-telegram',
       tz: TZ,
+      pingEndpoint: true,
       configured: {
         redis: !!(DB_URL && DB_TOKEN),
         botToken: !!BOT_TOKEN,
@@ -423,6 +541,7 @@ module.exports = async (req, res) => {
     const now = Date.now();
     const todayKey = dateKeyInTz(now);
     const cfg = ensureCfg(await getHashJson('cfg'), todayKey);
+    await redis(['SET', LAST_PING_KEY, String(now)]);
 
     if (low === '/start' || low === '/help') {
       const ac = cfg.ac;
