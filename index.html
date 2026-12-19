@@ -471,7 +471,12 @@ dialog select{width:100%;background:var(--bg);color:var(--fg);border:1px solid v
 <dialog id="fd"><h3 id="fdt"></h3><div id="fdf"></div><div class="row"><button class="ghost" id="fds">Simpan</button><button class="ghost" id="fdc">Batal</button><button class="ghost" id="fdd" style="margin-left:auto">Hapus</button></div></dialog>
 <dialog id="bd"><h3>Cadangan</h3><p class="tag">Salin data sebagai kode, atau tempel kode untuk memulihkan. Kode dari Time Tracker lama juga bisa.</p>
 <textarea id="bx" rows="5" placeholder="tempel kode cadangan di sini"></textarea>
-<div class="row"><button class="ghost" id="bc">Salin cadangan</button><button class="ghost" id="bp">Pulihkan dari tempelan</button><button class="ghost" id="bl">Ambil rencana Jam 24 lama</button><button class="ghost" id="bz" style="margin-left:auto">Tutup</button></div></dialog>
+<div class="row"><button class="ghost" id="bc">Salin cadangan</button><button class="ghost" id="bp">Pulihkan dari tempelan</button><button class="ghost" id="bl">Ambil rencana Jam 24 lama</button><button class="ghost" id="bz" style="margin-left:auto">Tutup</button></div>
+<div class="em-sec">
+<label class="lb" style="margin-top:0">Mulai dari 0 (reset riwayat)</label>
+<p class="tag" style="margin-bottom:8px">Menghapus riwayat jatuh, ditahan, log, dan rencana lama di semua perangkat. <b>Daftar kegiatan, pengaturan, dan emoji Telegram tetap utuh.</b> Cadangan JSON lengkap otomatis terunduh dulu sebelum dihapus.</p>
+<div class="row"><select id="rstd" aria-label="Tanggal mulai bersih" style="flex:1;min-width:160px"></select><button type="button" class="ghost" id="rst" style="border-color:var(--red);color:var(--red)">Backup &amp; Reset</button></div>
+</div></dialog>
 <dialog id="tr"><h3>Oke brata, next-nya apa nih?</h3>
 <div id="trp">
 <label class="lb">Yang barusan selesai</label>
@@ -582,8 +587,11 @@ function mergeCfg(rc){
     if(r&&(!l||(r.u||0)>(l.u||0))){S.cfg[f]=JSON.parse(JSON.stringify(r));ch=1}
     else if(l&&(!r||(l.u||0)>(r.u||0)))np=1;
   });
-  if(rc.st&&rc.st<S.cfg.st){S.cfg.st=rc.st;ch=1}
-  if((S.cfg.u||0)>(rc.u||0)||S.cfg.st<(rc.st||'9'))np=1;
+  var rs=rc.stu||0,ls=S.cfg.stu||0;
+  if(rs>ls){if(rc.st)S.cfg.st=rc.st;S.cfg.stu=rs;ch=1}
+  else if(ls>rs){np=1}
+  else if(rc.st&&rc.st<S.cfg.st){S.cfg.st=rc.st;ch=1}
+  if((S.cfg.u||0)>(rc.u||0)||(ls===rs&&S.cfg.st<(rc.st||'9')))np=1;
   return{ch:ch,np:np};
 }
 /*END*/
@@ -692,7 +700,7 @@ function more(){
   $('#hs').insertAdjacentHTML('beforeend',h);
 }
 function drawHist(){
-  var first=Object.keys(S.days).sort()[0]||S.cfg.st,lo=first<S.cfg.st?first:S.cfg.st,d=new Date(),k;
+  var liveKeys=Object.keys(S.days).filter(function(x){return entsOf(x).length||logsOf(x).length||plansOf(x).length}).sort(),first=liveKeys[0]||S.cfg.st,lo=first<S.cfg.st?first:S.cfg.st,d=new Date(),k;
   hk=[];d.setDate(d.getDate()-1);
   while((k=dk(d))>=lo&&hk.length<5000){hk.push(k);d.setDate(d.getDate()-1)}
   shown=0;pm='';$('#hs').innerHTML=hk.length?'':'<p class="empty">Belum ada hari yang selesai. Besok jam 00.00, catatan hari ini pindah ke sini.</p>';
@@ -1055,7 +1063,53 @@ $('#cl').onclick=function(){
   l.forEach(function(x){var e=S.days[today].lg[x.id];e.x=1;e.u=Date.now()});touch(today);drawHist();
 };
 /* cadangan salin-tempel */
-$('#bk').onclick=function(){$('#bx').value='';$('#bd').showModal()};
+function fillResetDates(){
+  var sel=$('#rstd');if(!sel)return;
+  var now=new Date(),t0=dk(now),tm=new Date(now);tm.setDate(tm.getDate()+1);var t1=dk(tm);
+  sel.innerHTML='<option value="'+t1+'">Mulai besok ('+t1+')</option><option value="'+t0+'">Mulai hari ini ('+t0+')</option>';
+}
+$('#bk').onclick=function(){$('#bx').value='';fillResetDates();$('#bd').showModal()};
+$('#rst').onclick=async function(){
+  var btn=$('#rst');if(btn.disabled)return;
+  var newSt=$('#rstd').value;
+  if(!newSt){fillResetDates();newSt=$('#rstd').value}
+  var ok=confirm('Yakin hapus SEMUA riwayat (jatuh, ditahan, log, rencana)?\n\n• Mulai bersih dari: '+newSt+'\n• Daftar kegiatan, pengaturan & emoji Telegram: AMAN\n• File backup JSON otomatis terunduh dulu.');
+  if(!ok)return;
+  btn.disabled=true;
+  try{
+    if(KY){
+      toast('Mengambil seluruh data terbaru dulu…');
+      try{
+        var j0=await api('');
+        if(j0&&j0.months)apply(j0.months);
+      }catch(e){
+        if(e!==0)toast('Gagal konek ke server. Cek internet dulu ya.');
+        return;
+      }
+    }
+    var now=Date.now(),todayK=dk(new Date(now));
+    var bText=JSON.stringify({kendali:1,exportedAt:new Date(now).toISOString(),days:S.days,cfg:S.cfg},null,2);
+    var ba=document.createElement('a');
+    ba.href=URL.createObjectURL(new Blob([bText],{type:'application/json'}));
+    ba.download='kendali-backup-'+todayK+'.json';
+    document.body.appendChild(ba);ba.click();ba.remove();
+    Object.keys(S.days).forEach(function(k){
+      var d=S.days[k];if(!d)return;
+      var touched=false;
+      if(d.ev)Object.keys(d.ev).forEach(function(id){if(!d.ev[id].x){d.ev[id]={t:d.ev[id].t||now,x:1};touched=true}});
+      if(d.lg)Object.keys(d.lg).forEach(function(id){if(!d.lg[id].x){d.lg[id]={x:1,u:now};touched=true}});
+      if(d.pl)Object.keys(d.pl).forEach(function(id){if(!d.pl[id].x){d.pl[id]={x:1,u:now};touched=true}});
+      if(touched)dirty[k.slice(0,7)]=1;
+    });
+    S.cfg.ac={id:null,st:0,u:now};
+    S.cfg.st=newSt;
+    S.cfg.stu=now;
+    dirty.cfg=1;
+    sl();draw();drawHist();$('#bd').close();
+    if(KY){await flush();toast('Reset selesai & tersinkron. Mulai dari '+newSt)}
+    else toast('Reset selesai di perangkat ini. Mulai dari '+newSt);
+  }finally{btn.disabled=false}
+};
 $('#bz').onclick=function(){$('#bd').close()};
 $('#bc').onclick=function(){doCopy(JSON.stringify({kendali:1,days:S.days,cfg:S.cfg}),'Cadangan disalin')};
 function importAny(d){
@@ -1940,7 +1994,7 @@ async function flush(){
   try{
     while((m=Object.keys(dirty)[0])){
       var j=await api(m),rm=(j.months||{})[m],o={},k;
-      if(m==='cfg'){mergeCfg(rm);delete dirty.cfg;await api('cfg',{opts:S.cfg.opts,u:S.cfg.u,st:S.cfg.st,why:S.cfg.why,plan:S.cfg.plan,tags:S.cfg.tags,ask:S.cfg.ask,tk:S.cfg.tk,ac:S.cfg.ac,em:S.cfg.em})}
+      if(m==='cfg'){mergeCfg(rm);delete dirty.cfg;await api('cfg',{opts:S.cfg.opts,u:S.cfg.u,st:S.cfg.st,stu:S.cfg.stu||0,why:S.cfg.why,plan:S.cfg.plan,tags:S.cfg.tags,ask:S.cfg.ask,tk:S.cfg.tk,ac:S.cfg.ac,em:S.cfg.em})}
       else{mergeMonth(rm||{},m);for(k in S.days)if(k.indexOf(m)===0)o[k]=S.days[k];delete dirty[m];await api(m,{days:o})}
     }
     sl();draw();var n=new Date();st('tersinkron pukul '+pad(n.getHours())+':'+pad(n.getMinutes()));
