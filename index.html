@@ -76,7 +76,7 @@ h3{font:italic 400 22px/1 'Instrument Serif',serif;color:var(--mut);padding:24px
 .opt small{display:block;font:500 .72rem 'Inter';color:var(--mut);margin-top:4px}
 .opt:hover,.opt:active{background:var(--red);border-color:var(--red);color:#fff}
 .opt:hover small,.opt:active small{color:#fff}
-dialog{background:var(--bg);color:var(--fg);border:1px solid var(--fg);padding:22px;width:min(440px,calc(100vw - 24px))}
+dialog{background:var(--bg);color:var(--fg);border:1px solid var(--fg);padding:22px;width:min(440px,calc(100vw - 24px));max-height:92vh;overflow:auto}
 dialog::backdrop{background:rgba(0,0,0,.7)}
 dialog h3{padding:0;color:var(--fg);font-size:28px;margin-bottom:12px}
 #el{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
@@ -315,6 +315,16 @@ dialog select{width:100%;background:var(--bg);color:var(--fg);border:1px solid v
 @media(max-width:380px){
   .an-kpis{grid-template-columns:1fr}
 }
+.em-sec{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+.em-list{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.em-item{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:2px;font-size:.82rem;background:none}
+.em-item .em-ed{background:none;border:0;padding:6px 8px;display:inline-flex;align-items:center;gap:5px;color:var(--fg)}
+.em-item .em-ed:hover{background:rgba(127,127,127,.1)}
+.em-item .em-dl{background:none;border:0;border-left:1px solid var(--line);padding:6px 8px;color:var(--mut);line-height:1}
+.em-item .em-dl:hover{color:var(--red)}
+.em-row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.em-row input#eme{flex:0 0 64px;width:64px;text-align:center;font-size:1.15rem}
+.em-row input#ema{flex:1;min-width:120px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -444,6 +454,14 @@ dialog select{width:100%;background:var(--bg);color:var(--fg);border:1px solid v
 <label class="lb" for="yp">Rencana pengganti (kalau dorongan datang, aku akan...)</label><textarea id="yp" rows="2" maxlength="200" placeholder="mis. minum air, jalan 5 menit, lalu lanjut kerja."></textarea>
 <label class="lb" for="yt">Daftar pemicu (pisahkan dengan koma)</label><input type="text" id="yt" maxlength="200">
 <label class="lb" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="yk"> Tanya "next-nya apa" setiap mulai atau ganti kegiatan</label>
+<div class="em-sec">
+<label class="lb" style="margin-top:0">Emoji Telegram (Huawei Band 11)</label>
+<p class="tag" style="margin-bottom:6px">Tap item untuk edit, lalu samakan emoji di <b>Huawei Health → Balasan cepat</b>. Aksi khusus: <b>STOP</b>, <b>JATUH</b>, <b>DITAHAN</b>.</p>
+<div id="eml" class="em-list"></div>
+<div class="em-row"><input type="text" id="eme" maxlength="12" placeholder="😅" aria-label="Emoji"><input type="text" id="ema" list="emdl" maxlength="60" placeholder="kegiatan, mis. Mandi / STOP" aria-label="Nama kegiatan atau aksi"><button type="button" class="ghost" id="emb">Simpan</button></div>
+<div class="row" style="margin-top:8px"><button type="button" class="ghost" id="emc">Salin daftar emoji</button><button type="button" class="lnk" id="emr" style="margin-left:auto">Reset bawaan</button></div>
+<datalist id="emdl"></datalist>
+</div>
 <div class="row"><button class="ghost" id="ec" style="margin-left:auto">Selesai</button></div></dialog>
 <dialog id="nd"><h3>Catatan</h3><p class="tag" id="nm"></p>
 <textarea id="nx" rows="3" maxlength="300" placeholder="catatan (opsional): apa yang terjadi, apa yang kamu rasakan"></textarea>
@@ -559,7 +577,7 @@ function mergeCfg(rc){
   var ch=0,np=0;
   if(!rc)return{ch:0,np:1};
   if((rc.u||0)>(S.cfg.u||0)){['opts','why','plan','tags','ask'].forEach(function(f){if(rc[f]!==undefined)S.cfg[f]=JSON.parse(JSON.stringify(rc[f]))});S.cfg.u=rc.u;ch=1}
-  ['tk','ac'].forEach(function(f){
+  ['tk','ac','em'].forEach(function(f){
     var r=rc[f],l=S.cfg[f];
     if(r&&(!l||(r.u||0)>(l.u||0))){S.cfg[f]=JSON.parse(JSON.stringify(r));ch=1}
     else if(l&&(!r||(l.u||0)>(r.u||0)))np=1;
@@ -582,6 +600,8 @@ S.cfg.why=S.cfg.why||'';S.cfg.plan=S.cfg.plan||'';
 if(!Array.isArray(S.cfg.tags))S.cfg.tags=DEF_TAGS.slice();
 if(!S.cfg.tk||!Array.isArray(S.cfg.tk.list))S.cfg.tk={list:[],u:0};
 if(!S.cfg.ac)S.cfg.ac={id:null,st:0,u:0};
+var DEF_EM_MAP={'😅':'Mandi','📚':'Belajar','💻':'Kerja','🕌':'Shalat','🏃':'Olahraga','⏹️':'STOP','⚠️':'JATUH','🛡️':'DITAHAN'};
+if(!S.cfg.em||!S.cfg.em.map||typeof S.cfg.em.map!=='object')S.cfg.em={map:Object.assign({},DEF_EM_MAP),u:0};
 /* ---- tampilan ---- */
 var LV=[[0,'mulai lagi'],[1,'terjaga'],[3,'tenang'],[7,'rapi'],[14,'teguh'],[30,'kendali penuh']],RISK=null;
 function esc(t){return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
@@ -778,7 +798,56 @@ $('#ndl').onclick=function(){$('#nd').close();undo(ned.d,ned.i);drawHist();toast
 /* ---- pengaturan ---- */
 function drawEd(){$('#el').innerHTML=S.cfg.opts.map(function(x,i){return'<span class="chp">'+x+' detik <button data-i="'+i+'" aria-label="hapus">×</button></span>'}).join('')||'<span class="tag">Belum ada pilihan.</span>'}
 function cfgSave(){S.cfg.u=Date.now();sl();dirty.cfg=1;schedule()}
-$('#ed').onclick=function(){drawEd();$('#yw').value=S.cfg.why||'';$('#yp').value=S.cfg.plan||'';$('#yt').value=S.cfg.tags.join(', ');$('#yk').checked=S.cfg.ask!==false;$('#dg').showModal()};
+var emEditKey=null;
+function normEm(s){return String(s||'').trim().replace(/\uFE0F/g,'')}
+function emLabel(v){var u=String(v||'').toUpperCase();return u==='STOP'?'Stop timer':u==='JATUH'?'Jatuh':u==='DITAHAN'?'Ditahan':v}
+function emSave(){S.cfg.em.u=Date.now();sl();dirty.cfg=1;schedule()}
+function drawEm(){
+  var map=(S.cfg.em&&S.cfg.em.map)||{},keys=Object.keys(map),names={},opts=['STOP','JATUH','DITAHAN'];
+  tks().slice().sort(byName).forEach(function(t){var k=String(t.name||'').toLowerCase();if(k&&!names[k]){names[k]=1;opts.push(t.name)}});
+  $('#emdl').innerHTML=opts.map(function(n){return'<option value="'+esc(n)+'">'}).join('');
+  $('#eml').innerHTML=keys.length?keys.map(function(k){
+    return'<span class="em-item"><button type="button" class="em-ed" data-em="'+esc(k)+'" title="Tap untuk edit">'+esc(k)+' '+esc(emLabel(map[k]))+'</button><button type="button" class="em-dl" data-emd="'+esc(k)+'" aria-label="hapus">×</button></span>';
+  }).join(''):'<span class="tag">Belum ada emoji. Tambahkan di bawah.</span>';
+}
+function emResetForm(){emEditKey=null;$('#eme').value='';$('#ema').value='';$('#emb').textContent='Simpan'}
+$('#ed').onclick=function(){drawEd();drawEm();emResetForm();$('#yw').value=S.cfg.why||'';$('#yp').value=S.cfg.plan||'';$('#yt').value=S.cfg.tags.join(', ');$('#yk').checked=S.cfg.ask!==false;$('#dg').showModal()};
+$('#eml').onclick=function(e){
+  var dl=e.target.closest('[data-emd]'),ed=e.target.closest('[data-em]'),map=S.cfg.em.map;
+  if(dl){
+    var dk0=dl.dataset.emd;
+    delete map[dk0];
+    if(emEditKey===dk0)emResetForm();
+    emSave();drawEm();toast('Emoji dihapus');return;
+  }
+  if(ed){
+    var ek=ed.dataset.em;
+    emEditKey=ek;$('#eme').value=ek;$('#ema').value=map[ek]||'';$('#emb').textContent='Ubah';$('#ema').focus();
+  }
+};
+$('#emb').onclick=function(){
+  var em=$('#eme').value.trim(),act=$('#ema').value.trim(),map=S.cfg.em.map,low=act.toLowerCase(),ne=normEm(em),changed=false,oldKey=emEditKey;
+  if(!em||!act){toast('Isi emoji dan nama kegiatannya');return}
+  if(low==='stop'||low==='berhenti'||low==='selesai')act='STOP';
+  else if(low==='jatuh')act='JATUH';
+  else if(low==='ditahan'||low==='tahan')act='DITAHAN';
+  Object.keys(map).forEach(function(k){
+    if(k!==oldKey&&normEm(k)===ne&&k!==em)delete map[k];
+  });
+  if(oldKey&&oldKey!==em){delete map[oldKey];changed=true}
+  map[em]=act;
+  emSave();drawEm();emResetForm();
+  toast((oldKey?'Diperbarui: ':'Tersimpan: ')+em+' → '+emLabel(act)+(changed?' (samakan di Huawei Health)':''))
+};
+$('#emc').onclick=function(){
+  var keys=Object.keys((S.cfg.em&&S.cfg.em.map)||{});
+  if(!keys.length){toast('Daftar emoji masih kosong');return}
+  doCopy(keys.join('\n'),keys.length+' emoji disalin — tempel ke Huawei Health');
+};
+$('#emr').onclick=function(){
+  if(!confirm('Kembalikan daftar emoji ke bawaan?'))return;
+  S.cfg.em.map=Object.assign({},DEF_EM_MAP);emSave();drawEm();emResetForm();toast('Emoji dikembalikan ke bawaan');
+};
 $('#ec').onclick=function(){$('#dg').close()};
 $('#dg').addEventListener('close',function(){
   var w=$('#yw').value.trim(),p=$('#yp').value.trim(),t=$('#yt').value.split(',').map(function(x){return x.trim()}).filter(function(x,i,a){return x&&a.indexOf(x)===i}).slice(0,16);
@@ -1871,7 +1940,7 @@ async function flush(){
   try{
     while((m=Object.keys(dirty)[0])){
       var j=await api(m),rm=(j.months||{})[m],o={},k;
-      if(m==='cfg'){mergeCfg(rm);delete dirty.cfg;await api('cfg',{opts:S.cfg.opts,u:S.cfg.u,st:S.cfg.st,why:S.cfg.why,plan:S.cfg.plan,tags:S.cfg.tags,ask:S.cfg.ask,tk:S.cfg.tk,ac:S.cfg.ac})}
+      if(m==='cfg'){mergeCfg(rm);delete dirty.cfg;await api('cfg',{opts:S.cfg.opts,u:S.cfg.u,st:S.cfg.st,why:S.cfg.why,plan:S.cfg.plan,tags:S.cfg.tags,ask:S.cfg.ask,tk:S.cfg.tk,ac:S.cfg.ac,em:S.cfg.em})}
       else{mergeMonth(rm||{},m);for(k in S.days)if(k.indexOf(m)===0)o[k]=S.days[k];delete dirty[m];await api(m,{days:o})}
     }
     sl();draw();var n=new Date();st('tersinkron pukul '+pad(n.getHours())+':'+pad(n.getMinutes()));
